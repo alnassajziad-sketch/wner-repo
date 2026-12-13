@@ -1,0 +1,69 @@
+name: Windows installer
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows-x64:
+    name: Test and build unsigned Windows x64 installer
+    runs-on: windows-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.25.0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run unit tests
+        run: pnpm test:unit
+
+      - name: Run authentication tests
+        run: pnpm test:auth
+
+      - name: Build Windows x64 installer
+        run: pnpm desktop:win
+
+      - name: Verify installer is unsigned
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem -Path 'release' -Filter 'StockFlow-*-win-x64.exe' | Select-Object -First 1
+          if ($null -eq $installer) {
+            throw 'Windows x64 installer was not found in release/.'
+          }
+
+          $signature = Get-AuthenticodeSignature -FilePath $installer.FullName
+          if ($signature.Status -ne [System.Management.Automation.SignatureStatus]::NotSigned) {
+            throw "Expected an unsigned installer. Authenticode status: $($signature.Status)"
+          }
+
+          Write-Host "Verified unsigned installer: $($installer.Name)"
+
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: StockFlow-Windows-x64-${{ github.run_number }}
+          path: release/StockFlow-*-win-x64.exe
+          if-no-files-found: error
+          retention-days: 30
