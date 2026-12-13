@@ -1,0 +1,83 @@
+{
+  "name": "stockflow",
+  "version": "1.0.8",
+  "private": true,
+  "packageManager": "pnpm@11.25.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0",
+    "build": "tsc --noEmit && vite build",
+    "test:unit": "node --test src/lib/*.test.mjs scripts/priority-selection.test.mjs scripts/priority-exclusions.test.mjs",
+    "test:auth": "node --test scripts/auth-route.test.mjs",
+    "preview": "vite preview --host 0.0.0.0",
+    "desktop:dev": "concurrently -k \"vite --host 127.0.0.1 --port 3000 --strictPort\" \"wait-on http://127.0.0.1:3000 && cross-env STOCKFLOW_DEV_URL=http://127.0.0.1:3000 electron .\"",
+    "desktop:build": "tsc --noEmit && cross-env STOCKFLOW_DESKTOP_BUILD=1 vite build",
+    "desktop:win": "pnpm run desktop:build && electron-builder --win nsis --x64",
+    "desktop:mac": "pnpm run desktop:build && electron-builder --mac dmg"
+  },
+  "main": "desktop/main.mjs",
+  "build": {
+    "appId": "com.stockflow.desktop",
+    "productName": "StockFlow",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "desktop/**/*",
+      "package.json"
+    ],
+    "asar": true,
+    "artifactName": "${productName}-${version}-${os}-${arch}.${ext}",
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "warningsAsErrors": false
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
+      ],
+      "category": "public.app-category.business"
+    }
+  },
+  "dependencies": {
+    "@sentry/react": "^11.23.0",
+    "exceljs": "^4.4.0",
+    "lucide-react": "^0.468.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "xlsx": "^0.18.5"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.3.4",
+    "concurrently": "^9.1.0",
+    "cross-env": "^7.0.3",
+    "electron": "^45.5.0",
+    "electron-builder": "^26.0.12",
+    "typescript": "~5.6.3",
+    "vite": "^5.4.11",
+    "wait-on": "^8.0.1"
+  }
+}

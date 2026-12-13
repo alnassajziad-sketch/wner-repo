@@ -1,0 +1,9 @@
+.company-logo-motion{position:relative;display:block;width:112px;height:54px;flex:0 0 auto;overflow:hidden;background:#fff;border-radius:4px}
+.breadcrumbs .company-logo-motion{margin-inline-start:-4px}
+.company-logo-layer{position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:contain}
+.company-logo-wing-left{transform-origin:44% 30%;animation:stockflow-wing-left 1.15s ease-in-out infinite;will-change:transform}
+.company-logo-wing-right{transform-origin:58.5% 30%;animation:stockflow-wing-right 1.15s ease-in-out infinite;will-change:transform}
+@keyframes stockflow-wing-left{0%,100%{transform:rotate(-8deg)}50%{transform:rotate(8deg)}}
+@keyframes stockflow-wing-right{0%,100%{transform:rotate(8deg)}50%{transform:rotate(-8deg)}}
+@media(prefers-reduced-motion:reduce){.company-logo-wing-left,.company-logo-wing-right{animation:none;will-change:auto}}
+@media(max-width:700px){.company-logo-motion{width:82px;height:42px}}
