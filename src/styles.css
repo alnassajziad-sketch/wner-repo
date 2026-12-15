@@ -66,3 +66,5 @@
 .app-shell:not(.desktop-app) .pallet-lines-table td:nth-child(6){width:11%}
 .app-shell:not(.desktop-app) .pallet-lines-table th:nth-child(n+7),
 .app-shell:not(.desktop-app) .pallet-lines-table td:nth-child(n+7){width:6.1667%}
+
+.brand .brand-version{color:#21846e;font-size:9px;font-weight:700;margin-top:3px}

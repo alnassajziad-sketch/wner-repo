@@ -1,19 +1,19 @@
 {
   "name": "stockflow",
-  "version": "1.0.9",
+  "version": "1.0.10",
   "private": true,
   "packageManager": "pnpm@11.25.0",
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0",
     "build": "tsc --noEmit && vite build",
-    "test:unit": "node --test src/lib/*.test.mjs scripts/priority-selection.test.mjs scripts/priority-exclusions.test.mjs",
+    "test:unit": "node --test src/lib/*.test.mjs scripts/priority-selection.test.mjs scripts/priority-exclusions.test.mjs desktop/*.test.mjs",
     "test:auth": "node --test scripts/auth-route.test.mjs",
     "preview": "vite preview --host 0.0.0.0",
     "desktop:dev": "concurrently -k \"vite --host 127.0.0.1 --port 3000 --strictPort\" \"wait-on http://127.0.0.1:3000 && cross-env STOCKFLOW_DEV_URL=http://127.0.0.1:3000 electron .\"",
     "desktop:build": "tsc --noEmit && cross-env STOCKFLOW_DESKTOP_BUILD=1 vite build",
     "desktop:win": "pnpm run desktop:build && electron-builder --win nsis --x64 --publish never",
-    "desktop:mac": "pnpm run desktop:build && electron-builder --mac dmg"
+    "desktop:mac": "pnpm run desktop:build && electron-builder --mac dmg --x64 --arm64 --publish never"
   },
   "main": "desktop/main.mjs",
   "build": {

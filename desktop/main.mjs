@@ -3,6 +3,7 @@ import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { loadLocalInventory } from './inventoryStore.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const AUTH_FILE = 'local-auth.bin';
@@ -14,19 +15,11 @@ function inventoryPath() {
 }
 
 async function readLocalInventory() {
-  try {
-    const parsed = JSON.parse(await fs.readFile(inventoryPath(), 'utf8'));
-    if (parsed && Array.isArray(parsed.products) && Array.isArray(parsed.pallets)) return parsed;
-  } catch (error) {
-    if (error?.code !== 'ENOENT') console.error('Could not read local inventory:', error);
-  }
-  const seedPath = path.join(app.getAppPath(), 'dist', 'stock.json');
-  const seed = JSON.parse(await fs.readFile(seedPath, 'utf8'));
-  if (!Array.isArray(seed?.products) || !Array.isArray(seed?.pallets)) {
-    throw new Error('The bundled stock seed has an unsupported format.');
-  }
-  await writeLocalInventory(seed);
-  return seed;
+  return loadLocalInventory({
+    readSaved: () => fs.readFile(inventoryPath(), 'utf8'),
+    readSeed: () => fs.readFile(path.join(app.getAppPath(), 'dist', 'stock.json'), 'utf8'),
+    writeSeed: writeLocalInventory,
+  });
 }
 
 async function writeLocalInventory(value) {

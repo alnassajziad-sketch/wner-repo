@@ -18,7 +18,9 @@ import './priority-selection.css';
 import companyLogoStatic from './assets/stockflow-logo-static.jpg';
 import companyLogoWingLeft from './assets/stockflow-logo-wing-left.png';
 import companyLogoWingRight from './assets/stockflow-logo-wing-right.png';
+import appPackage from '../package.json';
 
+const APP_VERSION = appPackage.version;
 const STORAGE_KEY = 'stockflow.workspace.v1';
 const goToLogin = () => {
   try { localStorage.removeItem(STORAGE_KEY); } catch { /* ignore */ }
@@ -55,10 +57,11 @@ function App() {
   const [data, setData] = useState<WorkspaceData>(emptyData);
   const [inventoryReady, setInventoryReady] = useState(false);
   const [authorized, setAuthorized] = useState(false);
-  const [desktopAuthMode, setDesktopAuthMode] = useState<'checking' | 'setup' | 'login'>('checking');
+  const [desktopAuthMode, setDesktopAuthMode] = useState<'checking' | 'setup' | 'login' | 'error'>('checking');
   const [desktopPassword, setDesktopPassword] = useState('');
   const [desktopPasswordConfirm, setDesktopPasswordConfirm] = useState('');
   const [desktopAuthError, setDesktopAuthError] = useState('');
+  const [desktopStartupError, setDesktopStartupError] = useState('');
   const [page, setPage] = useState<Page>(initialPage);
   const [requestedContainers, setRequestedContainers] = useState(7);
   const [excludedProductInput, setExcludedProductInput] = useState(() => {
@@ -77,7 +80,24 @@ function App() {
   const [pageNumber, setPageNumber] = useState(1);
   const fileInput = useRef<HTMLInputElement>(null);
   const planInput = useRef<HTMLInputElement>(null);
+  const [appVersion, setAppVersion] = useState(APP_VERSION);
   const index = useMemo(() => productMap(data.products), [data.products]);
+
+  useEffect(() => {
+    let active = true;
+    const applyVersion = (version?: string) => {
+      if (!active) return;
+      const currentVersion = version?.trim() || APP_VERSION;
+      setAppVersion(currentVersion);
+      document.title = `StockFlow v${currentVersion} | مركز المخزون`;
+    };
+    if (window.stockflowDesktop) {
+      window.stockflowDesktop.getVersion().then(applyVersion).catch(() => applyVersion());
+    } else {
+      applyVersion();
+    }
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -89,8 +109,8 @@ function App() {
         setDesktopAuthMode(configured ? 'login' : 'setup');
       }).catch((error) => {
         if (cancelled) return;
-        setDesktopAuthMode('setup');
-        setNotice(error instanceof Error ? error.message : 'تعذّر تحميل البيانات المحلية.');
+        setDesktopAuthMode('error');
+        setDesktopStartupError(error instanceof Error ? error.message : 'تعذّر تحميل البيانات المحلية.');
       });
       return () => { cancelled = true; };
     }
@@ -301,14 +321,13 @@ function App() {
   }, [excludedProductInput, inventoryReady, availableProductPrefixes]);
   const hadExcludedProductPrefixes = useRef(false);
   useEffect(() => {
-    if (isDesktopApp) return;
     const hasExcludedProductPrefixes = excludedProductPrefixes.size > 0;
     if (hasExcludedProductPrefixes !== hadExcludedProductPrefixes.current) {
       setShowSelectedOnly(hasExcludedProductPrefixes);
       setPageNumber(1);
       hadExcludedProductPrefixes.current = hasExcludedProductPrefixes;
     }
-  }, [isDesktopApp, excludedProductPrefixes]);
+  }, [excludedProductPrefixes]);
   const visibleProductPrefixes = useMemo(() => {
     const query = excludedPrefixSearch.trim().toUpperCase().replace(/[\s\u200B]+/g, '');
     return query ? availableProductPrefixes.filter((prefix) => prefix.includes(query)) : availableProductPrefixes;
@@ -538,6 +557,7 @@ function App() {
 
   if (window.stockflowDesktop && !authorized) {
     if (desktopAuthMode === 'checking') return <div className="auth-gate" dir="rtl"><LoaderCircle size={22} className="spin" /><span>جارٍ تحميل بيانات هذا الجهاز…</span></div>;
+    if (desktopAuthMode === 'error') return <div className="auth-gate" dir="rtl"><section className="desktop-auth-card" role="alert"><div className="brand-mark"><Boxes size={24} /></div><h1>تعذّر تحميل البيانات</h1><p>لم تُستبدل بيانات هذا الجهاز ببيانات العينة. احتفظ بملف المخزون الحالي واستعده أو أصلحه قبل إعادة المحاولة.</p><div className="desktop-auth-error">{desktopStartupError}</div><button type="button" onClick={() => window.location.reload()}>إعادة المحاولة</button></section></div>;
     return <div className="auth-gate" dir="rtl"><form className="desktop-auth-card" onSubmit={submitDesktopPassword}>
       <div className="brand-mark"><Boxes size={24} /></div><h1>StockFlow</h1>
       <p>{desktopAuthMode === 'setup' ? 'أنشئ كلمة مرور محلية لحماية بيانات هذا الجهاز.' : 'أدخل كلمة المرور المحلية للمتابعة.'}</p>
@@ -553,7 +573,7 @@ function App() {
     <aside className="sidebar">
       <a className="brand" href="#" onClick={(e) => { e.preventDefault(); setPage('dashboard'); }}>
         <span className="brand-mark"><Boxes size={22} strokeWidth={2.2} /></span>
-        <span><b>StockFlow</b><small>مركز المخزون</small></span>
+        <span><b>StockFlow</b><small>مركز المخزون</small><small className="brand-version">الإصدار <bdi dir="ltr">v{appVersion}</bdi></small></span>
       </a>
       <div className="workspace-switch"><span className="workspace-avatar">G</span><span><b>Global Stock</b><small>إدارة المستودعات</small></span><ChevronDown size={16} /></div>
       <div className="nav-label">مساحة العمل</div>
@@ -608,8 +628,8 @@ function App() {
             <article className="panel quick-panel">
               <div className="panel-heading"><div><span className="section-kicker">اختصارات</span><h2>أنجزها بخطوة</h2></div><span className="sparkle-mark">✳</span></div>
               <button className="quick-action" onClick={() => setPage('planner')}><span className="quick-icon qi-blue"><Route size={18} /></span><span><b>تخطيط البالتات</b><small>راجع التوصيات واعتمادات الشحن</small></span><ArrowLeft size={16} /></button>
-              <button className="quick-action" onClick={() => fileInput.current?.click()}><span className="quick-icon qi-amber"><FileSpreadsheet size={18} /></span><span><b>تحديث بيانات المصنف</b><small>Excel أو CSV مع حفظ مشترك على الخادم</small></span><ArrowLeft size={16} /></button>
-              <div className="quick-foot"><ShieldCheck size={14} /> تحديث المصنف يحفظ النسخة المشتركة لجميع المستخدمين</div>
+              <button className="quick-action" onClick={() => fileInput.current?.click()}><span className="quick-icon qi-amber"><FileSpreadsheet size={18} /></span><span><b>تحديث بيانات المصنف</b><small>{isDesktopApp ? 'Excel أو CSV مع حفظ محلي على هذا الجهاز' : 'Excel أو CSV مع حفظ مشترك على الخادم'}</small></span><ArrowLeft size={16} /></button>
+              <div className="quick-foot"><ShieldCheck size={14} /> {isDesktopApp ? 'تحديث المصنف يحفظ البيانات محليًا على هذا الجهاز' : 'تحديث المصنف يحفظ النسخة المشتركة لجميع المستخدمين'}</div>
             </article>
           </section>
           <section className="panel recent-panel">
@@ -623,45 +643,41 @@ function App() {
         {page === 'planner' && <>
           <section className="page-heading"><div><div className="eyebrow"><span className="eyebrow-line" /> قرارات الشحن حسب الطلب</div><h1>تخطيط البالتات <em>بوضوح.</em></h1><p>كل باليت تُسند كاملةً لمدينة واحدة، مع اقتراح نوع الشحن حسب تغطية المخزون.</p></div><div className="welcome-actions"><button className="btn btn-outline" onClick={() => { if (window.confirm('مسح كل الاعتمادات اليدوية والعودة إلى التوصيات التلقائية؟')) { setPalletDestinations({}); setPalletShippingTypes({}); } }}><X size={16} /> مسح الاعتمادات</button><button className="btn btn-outline" disabled={busy || !palletPlan.length} onClick={() => planInput.current?.click()}><Upload size={16} /> استيراد Excel</button><button className="btn btn-primary" disabled={busy || !palletPlan.length} onClick={exportPlanExcel}>{busy ? <LoaderCircle size={16} className="spin" /> : <ArrowDownToLine size={16} />} تصدير Excel</button></div></section>
           <section className="inventory-summary"><div><span className="summary-icon blue"><Truck size={17} /></span><span><small>إجمالي البالتات</small><b>{fmt(palletPlan.length)}</b></span></div><div><span className="summary-icon mint"><CheckCircle2 size={17} /></span><span><small>اعتماد الوجهة</small><b>{fmt(Object.keys(palletDestinations).length)}</b></span></div><div><span className="summary-icon orange"><Route size={17} /></span><span><small>اعتماد نوع الشحن</small><b>{fmt(Object.keys(palletShippingTypes).length)}</b></span></div></section>
-          {!isDesktopApp && fastShortageAlerts.length > 0 && <section className="panel" role="alert" aria-live="assertive" style={{ borderColor: '#e9a36a', background: '#fff9f2' }}><div className="panel-heading"><div><span className="section-kicker">تنبيه عجز سريع</span><h2>{fmt(fastShortageAlerts.length)} صنفًا سريعًا تجاوز حد العجز 25%</h2><p>العجز محسوب مقابل المبيعات المرجعية لـ90 يومًا (الأعلى بين مبيعات المستودع والمصنف)، بعد خصم مخزون جدة والرياض والكميات بالطريق.</p></div></div><div className="table-wrap"><table><thead><tr><th>المنتج</th><th>التغطية الحالية (يوم)</th><th>المتاح + بالطريق (م)</th><th>المبيعات المرجعية · 90 يومًا (م)</th><th>العجز (م)</th><th>نسبة العجز</th></tr></thead><tbody>{fastShortageAlerts.slice(0, 10).map(({ product, sales90, available, coverageDays, deficit }) => <tr key={product.key}><td>{product.code || product.key}</td><td className="number-cell">{fmt(coverageDays)}</td><td className="number-cell">{fmt(available)}</td><td className="number-cell">{fmt(sales90)}</td><td className="number-cell">{fmt(deficit)}</td><td className="number-cell">{fmt(deficit / sales90 * 100)}%</td></tr>)}</tbody></table></div>{fastShortageAlerts.length > 10 && <p>تُعرض أعلى 10 أصناف حسب مقدار العجز؛ إجمالي الأصناف المتأثرة: {fmt(fastShortageAlerts.length)}.</p>}</section>}
+          {fastShortageAlerts.length > 0 && <section className="panel" role="alert" aria-live="assertive" style={{ borderColor: '#e9a36a', background: '#fff9f2' }}><div className="panel-heading"><div><span className="section-kicker">تنبيه عجز سريع</span><h2>{fmt(fastShortageAlerts.length)} صنفًا سريعًا تجاوز حد العجز 25%</h2><p>العجز محسوب مقابل المبيعات المرجعية لـ90 يومًا (الأعلى بين مبيعات المستودع والمصنف)، بعد خصم مخزون جدة والرياض والكميات بالطريق.</p></div></div><div className="table-wrap"><table><thead><tr><th>المنتج</th><th>التغطية الحالية (يوم)</th><th>المتاح + بالطريق (م)</th><th>المبيعات المرجعية · 90 يومًا (م)</th><th>العجز (م)</th><th>نسبة العجز</th></tr></thead><tbody>{fastShortageAlerts.slice(0, 10).map(({ product, sales90, available, coverageDays, deficit }) => <tr key={product.key}><td>{product.code || product.key}</td><td className="number-cell">{fmt(coverageDays)}</td><td className="number-cell">{fmt(available)}</td><td className="number-cell">{fmt(sales90)}</td><td className="number-cell">{fmt(deficit)}</td><td className="number-cell">{fmt(deficit / sales90 * 100)}%</td></tr>)}</tbody></table></div>{fastShortageAlerts.length > 10 && <p>تُعرض أعلى 10 أصناف حسب مقدار العجز؛ إجمالي الأصناف المتأثرة: {fmt(fastShortageAlerts.length)}.</p>}</section>}
           <section className="panel container-estimate">
             <div className="panel-heading"><div><span className="section-kicker">تقدير تحميل الشحنات</span><h2>الحاويات حسب الوجهة</h2></div><span className="container-capacity">سعة تقديرية 35,000–40,000 م · سقف {fmt(MAX_METERS_PER_CONTAINER)} م و{fmt(PALLETS_PER_CONTAINER)} باليتًا/حاوية</span></div>
             <div className="priority-planner" dir="rtl">
               <label className="priority-input">عدد الحاويات المطلوبة<input aria-label="عدد الحاويات المطلوبة" type="number" min="0" step="1" value={requestedContainers} onChange={(event) => setRequestedContainers(Math.max(0, Math.floor(Number(event.target.value) || 0)))} /></label>
-              {isDesktopApp ? (
-                <label className="priority-exclusions">منتجات لا أرغب بشحنها<input aria-label="بادئات المنتجات المستثناة من اختيار الأولوية" type="text" value={excludedProductInput} onChange={(event) => setExcludedProductInput(event.target.value)} placeholder="مثل: E12018, A12018" /><small>اكتب الجزء قبل الشرطة (-)؛ يمكنك الفصل بفاصلة أو مسافة.</small></label>
-              ) : (
-                <section className="priority-prefix-picker" role="group" aria-labelledby="priority-prefix-heading">
-                  <div className="priority-prefix-header">
-                    <div><h3 id="priority-prefix-heading">منتجات لا أرغب بشحنها</h3><small>اختر الفهرس قبل الشرطة (-) لاستبعاده من أولوية اختيار البالتات.</small></div>
-                    <div className="priority-prefix-actions">
-                      <button type="button" disabled={!visibleProductPrefixes.length} onClick={() => setExcludedProductInput((current) => {
-                        const next = parseExcludedProductPrefixes(current);
-                        visibleProductPrefixes.forEach((prefix) => next.add(prefix));
-                        return [...next].sort((a, b) => a.localeCompare(b, 'en', { numeric: true, sensitivity: 'base' })).join(', ');
-                      })}>تحديد الظاهر ({fmt(visibleProductPrefixes.length)})</button>
-                      <button type="button" disabled={!excludedProductPrefixes.size} onClick={() => setExcludedProductInput('')}>إلغاء التحديد ({fmt(excludedProductPrefixes.size)})</button>
-                      <button type="button" className="priority-export-button" disabled={busy || !palletPlan.length} title="يصدّر البالتات التي تحتوي أصنافًا غير مستثناة، مع كل أصناف وكميات كل باليت مختلطة" onClick={exportNonExcludedProductsForShipping}><FileSpreadsheet size={14} /> تصدير غير المستثنى للشحن Excel</button>
-                    </div>
+            <section className="priority-prefix-picker" role="group" aria-labelledby="priority-prefix-heading">
+                <div className="priority-prefix-header">
+                  <div><h3 id="priority-prefix-heading">منتجات لا أرغب بشحنها</h3><small>اختر الفهرس قبل الشرطة (-) لاستبعاده من أولوية اختيار البالتات.</small></div>
+                  <div className="priority-prefix-actions">
+                    <button type="button" disabled={!visibleProductPrefixes.length} onClick={() => setExcludedProductInput((current) => {
+                      const next = parseExcludedProductPrefixes(current);
+                      visibleProductPrefixes.forEach((prefix) => next.add(prefix));
+                      return [...next].sort((a, b) => a.localeCompare(b, 'en', { numeric: true, sensitivity: 'base' })).join(', ');
+                    })}>تحديد الظاهر ({fmt(visibleProductPrefixes.length)})</button>
+                    <button type="button" disabled={!excludedProductPrefixes.size} onClick={() => setExcludedProductInput('')}>إلغاء التحديد ({fmt(excludedProductPrefixes.size)})</button>
+                    <button type="button" className="priority-export-button" disabled={busy || !palletPlan.length} title="يصدّر البالتات التي تحتوي أصنافًا غير مستثناة، مع كل أصناف وكميات كل باليت مختلطة" onClick={exportNonExcludedProductsForShipping}><FileSpreadsheet size={14} /> تصدير غير المستثنى للشحن Excel</button>
                   </div>
-                  <label className="priority-prefix-search"><Search size={15} aria-hidden="true" /><span>بحث</span><input type="search" value={excludedPrefixSearch} onChange={(event) => setExcludedPrefixSearch(event.target.value)} placeholder="ابحث عن فهرس..." aria-label="البحث في فهارس المنتجات" /></label>
-                  <div className="priority-prefix-count" aria-live="polite">{fmt(availableProductPrefixes.length)} فهرس متاح · {fmt(excludedProductPrefixes.size)} محدد · تُحفظ الاختيارات في هذا المتصفح</div>
-                  {!availableProductPrefixes.length ? <div className="priority-prefix-empty">لم تُعثر على فهارس بصيغة أحرف أو أرقام قبل شرطة (-) في بيانات المصنف.</div> : !visibleProductPrefixes.length ? <div className="priority-prefix-empty">لا توجد فهارس تطابق البحث الحالي.</div> : (
-                    <div className="priority-prefix-options" role="list" aria-label="فهارس المنتجات المتاحة">
-                      {visibleProductPrefixes.map((prefix) => <label className="priority-prefix-option" key={prefix} role="listitem"><input type="checkbox" checked={excludedProductPrefixes.has(prefix)} onChange={(event) => {
-                        const checked = event.currentTarget.checked;
-                        setExcludedProductInput((current) => {
-                          const next = parseExcludedProductPrefixes(current);
-                          if (checked) next.add(prefix); else next.delete(prefix);
-                          return [...next].sort((a, b) => a.localeCompare(b, 'en', { numeric: true, sensitivity: 'base' })).join(', ');
-                        });
-                      }} /><code dir="ltr">{prefix}</code></label>)}
-                    </div>
-                  )}
-                </section>
-              )}
+                </div>
+                <label className="priority-prefix-search"><Search size={15} aria-hidden="true" /><span>بحث</span><input type="search" value={excludedPrefixSearch} onChange={(event) => setExcludedPrefixSearch(event.target.value)} placeholder="ابحث عن فهرس..." aria-label="البحث في فهارس المنتجات" /></label>
+                <div className="priority-prefix-count" aria-live="polite">{fmt(availableProductPrefixes.length)} فهرس متاح · {fmt(excludedProductPrefixes.size)} محدد · تُحفظ الاختيارات {isDesktopApp ? 'على هذا الجهاز' : 'في هذا المتصفح'}</div>
+                {!availableProductPrefixes.length ? <div className="priority-prefix-empty">لم تُعثر على فهارس بصيغة أحرف أو أرقام قبل شرطة (-) في بيانات المصنف.</div> : !visibleProductPrefixes.length ? <div className="priority-prefix-empty">لا توجد فهارس تطابق البحث الحالي.</div> : (
+                  <div className="priority-prefix-options" role="list" aria-label="فهارس المنتجات المتاحة">
+                    {visibleProductPrefixes.map((prefix) => <label className="priority-prefix-option" key={prefix} role="listitem"><input type="checkbox" checked={excludedProductPrefixes.has(prefix)} onChange={(event) => {
+                      const checked = event.currentTarget.checked;
+                      setExcludedProductInput((current) => {
+                        const next = parseExcludedProductPrefixes(current);
+                        if (checked) next.add(prefix); else next.delete(prefix);
+                        return [...next].sort((a, b) => a.localeCompare(b, 'en', { numeric: true, sensitivity: 'base' })).join(', ');
+                      });
+                    }} /><code dir="ltr">{prefix}</code></label>)}
+                  </div>
+                )}
+              </section>
               <div className="priority-exclusion-feedback" aria-live="polite">
-                {!excludedProductPrefixes.size ? (isDesktopApp ? 'أدخل بادئة منتج لمعرفة عدد الأصناف والباليتات المطابقة.' : 'اختر فهرسًا أو أكثر لمعرفة عدد الأصناف والباليتات المطابقة.') : excludedPalletIds.size ? <><b>مطابقة مؤكدة:</b> {fmt(excludedProductMatchSummary.productCount)} صنفًا في {fmt(excludedPalletIds.size)} باليت. {selectedMixedPalletCount ? <><b>{fmt(selectedMixedPalletCount)} باليت</b> بقيت ضمن المختار لاحتوائها على صنف آخر ذي أولوية؛ الباليت لا تتجزأ.</> : 'لا توجد باليتات تحتوي المنتجات المستثناة ضمن المختار الحالي.'}</> : <>لم نعثر على بادئات مطابقة في بيانات المخزون. تحقق من الرمز أو حدّث بيانات المصنف.</>}
+                {!excludedProductPrefixes.size ? 'اختر فهرسًا أو أكثر لمعرفة عدد الأصناف والباليتات المطابقة.' : excludedPalletIds.size ? <><b>مطابقة مؤكدة:</b> {fmt(excludedProductMatchSummary.productCount)} صنفًا في {fmt(excludedPalletIds.size)} باليت. {selectedMixedPalletCount ? <><b>{fmt(selectedMixedPalletCount)} باليت</b> بقيت ضمن المختار لاحتوائها على صنف آخر ذي أولوية؛ الباليت لا تتجزأ.</> : 'لا توجد باليتات تحتوي المنتجات المستثناة ضمن المختار الحالي.'}</> : <>لم نعثر على بادئات مطابقة في بيانات المخزون. تحقق من الرمز أو حدّث بيانات المصنف.</>}
                 {excludedProductMatchSummary.unmatchedPrefixes.length > 0 && <span className="unmatched-prefixes"> البادئات التي لم تُطابق: {excludedProductMatchSummary.unmatchedPrefixes.join('، ')}.</span>}
               </div>
               <div className="priority-result"><b>{fmt(prioritySelection.selected.length)}</b><span>باليت مختارة من أصل {fmt(prioritySelection.available)} متاحة · {fmt(prioritySelection.selectedMeters)} م إجماليًا</span><small>{fmt(prioritySelection.fastPallets)} سريعة ({fmtContainerFraction(prioritySelection.fastPallets / PALLETS_PER_CONTAINER)} حاوية) · {fmt(prioritySelection.slowPallets)} بطيئة ({fmtContainerFraction(prioritySelection.slowPallets / PALLETS_PER_CONTAINER)} حاوية) · {fmt(prioritySelection.extendedPallets)} ممتدة ({fmtContainerFraction(prioritySelection.extendedPallets / PALLETS_PER_CONTAINER)} حاوية) · {fmt(prioritySelection.unclassifiedPallets)} غير مصنفة ({fmtContainerFraction(prioritySelection.unclassifiedPallets / PALLETS_PER_CONTAINER)} حاوية)</small></div>
@@ -669,24 +685,16 @@ function App() {
               <div className="priority-stop-summary"><b>{prioritySelection.stopReason === 'need-covered' ? 'توقف الاختيار: لا توجد باليتات مؤهلة غير مختارة تساهم في الاحتياج المتبقي.' : prioritySelection.stopReason === 'container-capacity' ? 'توقف الاختيار عند بلوغ حدود الحاويات أو الأمتار.' : 'بلغ الاختيار السعة المطلوبة.'}</b> السريع حتى 100%، والبطيء حتى 125%، والممتد حتى 200% من المبيعات المرجعية لـ90 يومًا (تغطية حتى 180 يومًا)، بعد خصم المخزون والطريق والباليتات المختارة تراكميًا. المتبقي من السعة الاسمية: {fmt(prioritySelection.remainingCapacityPallets)} خانة باليت و{fmt(prioritySelection.remainingCapacityMeters)} م؛ لا يعني ذلك وجود احتياج لشحنها. الاحتياج الذي يمكن تغطيته من البالتات غير المختارة المؤهلة: {fmt(prioritySelection.remainingNeedMeters)} م.</div>
               <p>المنتجات المستثناة لا تمنح أولوية ولا تُحذف من جدول التخطيط؛ وتبقى الباليت المختلطة كاملة إذا احتوت صنفًا مطلوبًا. لا توجد مرحلة لملء السعة ببالتات بلا احتياج. الاختيار لا يقسم الباليت، ويحترم حدّي 68 باليتًا و{fmt(MAX_METERS_PER_CONTAINER)} م لكل حاوية وفصل الحمولات حسب الوجهة.</p>
             </div>
-            <div className="table-wrap">{isDesktopApp ? (
-              <table className="container-table"><thead><tr><th>الوجهة</th><th>إجمالي الباليتات</th><th>حاويات سريعة (تقديري)</th><th>حاويات بطيئة (تقديري)</th><th>حاويات غير مصنفة (تقديري)</th><th>إجمالي كسري</th><th>الحاويات المطلوبة (تقريب للأعلى)</th><th>أماكن متبقية</th></tr></thead><tbody>
-                <tr><td>جدة</td><td className="number-cell">{fmt(containerSummary.jeddah.pallets)}</td><td className="number-cell container-count">{fmtContainerFraction(containerSummary.jeddah.fastContainers)}</td><td className="number-cell container-count">{fmtContainerFraction(containerSummary.jeddah.slowContainers)}</td><td className="number-cell container-count">{fmtContainerFraction(containerSummary.jeddah.unclassifiedContainers)}</td><td className="number-cell">{fmtContainerFraction(containerSummary.jeddah.containerEquivalent)}</td><td className="number-cell container-count">{fmt(containerSummary.jeddah.containers)}</td><td className="number-cell">{fmt(containerSummary.jeddah.remaining)}</td></tr>
-                <tr><td>الرياض</td><td className="number-cell">{fmt(containerSummary.riyadh.pallets)}</td><td className="number-cell container-count">{fmtContainerFraction(containerSummary.riyadh.fastContainers)}</td><td className="number-cell container-count">{fmtContainerFraction(containerSummary.riyadh.slowContainers)}</td><td className="number-cell container-count">{fmtContainerFraction(containerSummary.riyadh.unclassifiedContainers)}</td><td className="number-cell">{fmtContainerFraction(containerSummary.riyadh.containerEquivalent)}</td><td className="number-cell container-count">{fmt(containerSummary.riyadh.containers)}</td><td className="number-cell">{fmt(containerSummary.riyadh.remaining)}</td></tr>
-                <tr className="container-total"><td>الإجمالي المعتمد</td><td className="number-cell">{fmt(containerSummary.pallets)}</td><td className="number-cell container-count">{fmtContainerFraction(containerSummary.fastContainers)}</td><td className="number-cell container-count">{fmtContainerFraction(containerSummary.slowContainers)}</td><td className="number-cell container-count">{fmtContainerFraction(containerSummary.unclassifiedContainers)}</td><td className="number-cell">{fmtContainerFraction(containerSummary.jeddah.containerEquivalent + containerSummary.riyadh.containerEquivalent)}</td><td className="number-cell container-count">{fmt(containerSummary.containers)}</td><td className="number-cell">{fmt(containerSummary.remaining)}</td></tr>
-                <tr className="container-pending"><td>لا أحتاج (مستبعدة من الشحن)</td><td className="number-cell">{fmt(containerSummary.skipped)}</td><td colSpan={6}>لا تدخل في تقدير الحاويات ولا في رصيد المدن</td></tr>
-                <tr className="container-pending"><td>بانتظار اعتماد الوجهة</td><td className="number-cell">{fmt(containerSummary.pending)}</td><td colSpan={6}>لا تدخل في التقدير حتى اعتماد جدة أو الرياض</td></tr>
-              </tbody></table>
-            ) : (
-              <table className="container-table"><thead><tr><th>الوجهة</th><th>إجمالي البالتات</th><th>بالتات سريعة</th><th>بالتات بطيئة</th><th>بالتات ممتدة</th><th>حاويات سريعة (تقديري)</th><th>حاويات بطيئة (تقديري)</th><th>حاويات ممتدة (تقديري)</th><th>حاويات غير مصنفة (تقديري)</th><th>إجمالي كسري</th><th>الحاويات المطلوبة (تقريب للأعلى)</th><th>أماكن متبقية</th></tr></thead><tbody>
-                <tr><td>جدة</td><td className="number-cell">{fmt(containerSummary.jeddah.pallets)}</td><td className="number-cell container-count">{fmt(containerSummary.jeddah.fastPallets)}</td><td className="number-cell container-count">{fmt(containerSummary.jeddah.slowPallets)}</td><td className="number-cell container-count">{fmt(containerSummary.jeddah.extendedPallets)}</td><td className="number-cell container-count">{fmtContainerFraction(containerSummary.jeddah.fastContainers)}</td><td className="number-cell container-count">{fmtContainerFraction(containerSummary.jeddah.slowContainers)}</td><td className="number-cell container-count">{fmtContainerFraction(containerSummary.jeddah.extendedContainers)}</td><td className="number-cell container-count">{fmtContainerFraction(containerSummary.jeddah.unclassifiedContainers)}</td><td className="number-cell">{fmtContainerFraction(containerSummary.jeddah.containerEquivalent)}</td><td className="number-cell container-count">{fmt(containerSummary.jeddah.containers)}</td><td className="number-cell">{fmt(containerSummary.jeddah.remaining)}</td></tr>
-                <tr><td>الرياض</td><td className="number-cell">{fmt(containerSummary.riyadh.pallets)}</td><td className="number-cell container-count">{fmt(containerSummary.riyadh.fastPallets)}</td><td className="number-cell container-count">{fmt(containerSummary.riyadh.slowPallets)}</td><td className="number-cell container-count">{fmt(containerSummary.riyadh.extendedPallets)}</td><td className="number-cell container-count">{fmtContainerFraction(containerSummary.riyadh.fastContainers)}</td><td className="number-cell container-count">{fmtContainerFraction(containerSummary.riyadh.slowContainers)}</td><td className="number-cell container-count">{fmtContainerFraction(containerSummary.riyadh.extendedContainers)}</td><td className="number-cell container-count">{fmtContainerFraction(containerSummary.riyadh.unclassifiedContainers)}</td><td className="number-cell">{fmtContainerFraction(containerSummary.riyadh.containerEquivalent)}</td><td className="number-cell container-count">{fmt(containerSummary.riyadh.containers)}</td><td className="number-cell">{fmt(containerSummary.riyadh.remaining)}</td></tr>
-                <tr className="container-total"><td>الإجمالي المعتمد</td><td className="number-cell">{fmt(containerSummary.pallets)}</td><td className="number-cell container-count">{fmt(containerSummary.fastPallets)}</td><td className="number-cell container-count">{fmt(containerSummary.slowPallets)}</td><td className="number-cell container-count">{fmt(containerSummary.extendedPallets)}</td><td className="number-cell container-count">{fmtContainerFraction(containerSummary.fastContainers)}</td><td className="number-cell container-count">{fmtContainerFraction(containerSummary.slowContainers)}</td><td className="number-cell container-count">{fmtContainerFraction(containerSummary.extendedContainers)}</td><td className="number-cell container-count">{fmtContainerFraction(containerSummary.unclassifiedContainers)}</td><td className="number-cell">{fmtContainerFraction(containerSummary.jeddah.containerEquivalent + containerSummary.riyadh.containerEquivalent)}</td><td className="number-cell container-count">{fmt(containerSummary.containers)}</td><td className="number-cell">{fmt(containerSummary.remaining)}</td></tr>
-                <tr className="container-pending"><td>لا أحتاج (مستبعدة من الشحن)</td><td className="number-cell">{fmt(containerSummary.skipped)}</td><td colSpan={10}>لا تدخل في تقدير الحاويات ولا في رصيد المدن</td></tr>
-                <tr className="container-pending"><td>بانتظار اعتماد الوجهة</td><td className="number-cell">{fmt(containerSummary.pending)}</td><td colSpan={10}>لا تدخل في التقدير حتى اعتماد جدة أو الرياض</td></tr>
-              </tbody></table>
-            )}</div>
-            <p className="container-footnote"><CircleHelp size={14} /> {isDesktopApp ? 'تقدير كل نوع شحن = عدد باليتاته ÷ 68 بمنزلتين عشريتين. تقدير سعة المدينة يراعي الأكبر بين عدد البالتات ÷ 68 وإجمالي الأمتار ÷ 40,000، مع فصل الحمولات حسب الوجهة؛ والعدد المطلوب يقرب للأعلى لكل مدينة، والخانات المتبقية هي أماكن البالتات غير المستخدمة.' : 'أعداد السريع والبطيء والتغطية الممتدة تعرض البالتات حسب الوجهة ونوع الشحن المعتمد أو المقترح؛ ولا تشمل غير المصنف أو «لا أحتاج». تقدير الحاويات لكل نوع = عدد باليتاته ÷ 68 بمنزلتين عشريتين. تقدير سعة المدينة يراعي الأكبر بين عدد البالتات ÷ 68 وإجمالي الأمتار ÷ 40,000، مع فصل الحمولات حسب الوجهة؛ والعدد المطلوب يقرب للأعلى لكل مدينة، والخانات المتبقية هي أماكن البالتات غير المستخدمة.'}</p>
+            <div className="table-wrap">
+            <table className="container-table"><thead><tr><th>الوجهة</th><th>إجمالي البالتات</th><th>بالتات سريعة</th><th>بالتات بطيئة</th><th>بالتات ممتدة</th><th>حاويات سريعة (تقديري)</th><th>حاويات بطيئة (تقديري)</th><th>حاويات ممتدة (تقديري)</th><th>حاويات غير مصنفة (تقديري)</th><th>إجمالي كسري</th><th>الحاويات المطلوبة (تقريب للأعلى)</th><th>أماكن متبقية</th></tr></thead><tbody>
+              <tr><td>جدة</td><td className="number-cell">{fmt(containerSummary.jeddah.pallets)}</td><td className="number-cell container-count">{fmt(containerSummary.jeddah.fastPallets)}</td><td className="number-cell container-count">{fmt(containerSummary.jeddah.slowPallets)}</td><td className="number-cell container-count">{fmt(containerSummary.jeddah.extendedPallets)}</td><td className="number-cell container-count">{fmtContainerFraction(containerSummary.jeddah.fastContainers)}</td><td className="number-cell container-count">{fmtContainerFraction(containerSummary.jeddah.slowContainers)}</td><td className="number-cell container-count">{fmtContainerFraction(containerSummary.jeddah.extendedContainers)}</td><td className="number-cell container-count">{fmtContainerFraction(containerSummary.jeddah.unclassifiedContainers)}</td><td className="number-cell">{fmtContainerFraction(containerSummary.jeddah.containerEquivalent)}</td><td className="number-cell container-count">{fmt(containerSummary.jeddah.containers)}</td><td className="number-cell">{fmt(containerSummary.jeddah.remaining)}</td></tr>
+              <tr><td>الرياض</td><td className="number-cell">{fmt(containerSummary.riyadh.pallets)}</td><td className="number-cell container-count">{fmt(containerSummary.riyadh.fastPallets)}</td><td className="number-cell container-count">{fmt(containerSummary.riyadh.slowPallets)}</td><td className="number-cell container-count">{fmt(containerSummary.riyadh.extendedPallets)}</td><td className="number-cell container-count">{fmtContainerFraction(containerSummary.riyadh.fastContainers)}</td><td className="number-cell container-count">{fmtContainerFraction(containerSummary.riyadh.slowContainers)}</td><td className="number-cell container-count">{fmtContainerFraction(containerSummary.riyadh.extendedContainers)}</td><td className="number-cell container-count">{fmtContainerFraction(containerSummary.riyadh.unclassifiedContainers)}</td><td className="number-cell">{fmtContainerFraction(containerSummary.riyadh.containerEquivalent)}</td><td className="number-cell container-count">{fmt(containerSummary.riyadh.containers)}</td><td className="number-cell">{fmt(containerSummary.riyadh.remaining)}</td></tr>
+              <tr className="container-total"><td>الإجمالي المعتمد</td><td className="number-cell">{fmt(containerSummary.pallets)}</td><td className="number-cell container-count">{fmt(containerSummary.fastPallets)}</td><td className="number-cell container-count">{fmt(containerSummary.slowPallets)}</td><td className="number-cell container-count">{fmt(containerSummary.extendedPallets)}</td><td className="number-cell container-count">{fmtContainerFraction(containerSummary.fastContainers)}</td><td className="number-cell container-count">{fmtContainerFraction(containerSummary.slowContainers)}</td><td className="number-cell container-count">{fmtContainerFraction(containerSummary.extendedContainers)}</td><td className="number-cell container-count">{fmtContainerFraction(containerSummary.unclassifiedContainers)}</td><td className="number-cell">{fmtContainerFraction(containerSummary.jeddah.containerEquivalent + containerSummary.riyadh.containerEquivalent)}</td><td className="number-cell container-count">{fmt(containerSummary.containers)}</td><td className="number-cell">{fmt(containerSummary.remaining)}</td></tr>
+              <tr className="container-pending"><td>لا أحتاج (مستبعدة من الشحن)</td><td className="number-cell">{fmt(containerSummary.skipped)}</td><td colSpan={10}>لا تدخل في تقدير الحاويات ولا في رصيد المدن</td></tr>
+              <tr className="container-pending"><td>بانتظار اعتماد الوجهة</td><td className="number-cell">{fmt(containerSummary.pending)}</td><td colSpan={10}>لا تدخل في التقدير حتى اعتماد جدة أو الرياض</td></tr>
+            </tbody></table>
+            </div>
+            <p className="container-footnote"><CircleHelp size={14} /> أعداد السريع والبطيء والتغطية الممتدة تعرض البالتات حسب الوجهة ونوع الشحن المعتمد أو المقترح؛ ولا تشمل غير المصنف أو «لا أحتاج». تقدير الحاويات لكل نوع = عدد باليتاته ÷ 68 بمنزلتين عشريتين. تقدير سعة المدينة يراعي الأكبر بين عدد البالتات ÷ 68 وإجمالي الأمتار ÷ 40,000، مع فصل الحمولات حسب الوجهة؛ والعدد المطلوب يقرب للأعلى لكل مدينة، والخانات المتبقية هي أماكن البالتات غير المستخدمة.</p>
           </section>
           <section className="panel table-panel">
             <div className="table-toolbar"><div className="search-field"><Search size={16} /><input value={packingQuery} onChange={e => setPackingQuery(e.target.value)} placeholder="ابحث برقم الباليت أو رمز المنتج..." /><span>{fmt(visiblePallets.length)} باليت</span></div><div className="toolbar-controls"><button className={`filter-toggle ${showSelectedOnly ? 'selected' : ''}`} onClick={toggleSelectedOnlyFilter}>عرض البالتات المختارة فقط ({fmt(prioritySelection.selected.length)})</button><button className="filter-toggle priority-export-button" disabled={busy || !prioritySelection.selected.length} onClick={exportSelectedPalletsExcel}><ArrowDownToLine size={14} /> تصدير المختار إلى Excel</button><button type="button" aria-pressed={shippingFilter === 'fast'} className={`shipping-filter fast ${shippingFilter === 'fast' ? 'active' : ''}`} onClick={() => toggleShippingFilter('fast')}>سريع · 30–40 يومًا ({fmt(selectedFastPalletCount)})</button><button type="button" aria-pressed={shippingFilter === 'slow'} className={`shipping-filter slow ${shippingFilter === 'slow' ? 'active' : ''}`} onClick={() => toggleShippingFilter('slow')}>بطيء · 61–90 يوم تغطية ({fmt(selectedSlowPalletCount)})</button><button type="button" aria-pressed={shippingFilter === 'extended'} className={`shipping-filter slow ${shippingFilter === 'extended' ? 'active' : ''}`} onClick={() => toggleShippingFilter('extended')}>ممتد · 91–180 يومًا ({fmt(selectedExtendedPalletCount)})</button></div></div>
@@ -698,9 +706,9 @@ function App() {
               {priorityReason && <div className="priority-reason"><span className="priority-reason-title">سبب اختيار هذه الباليت · مساهمة احتياج {fmt(priorityReason.uncoveredMeters)} م</span><ul>{priorityReason.reasonItems.map((reason, reasonIndex) => <li key={`${reason.productKey}-${reasonIndex}`}><code>{reason.productKey}</code> — {reason.shippingClass === 'fast' ? 'سريع' : reason.shippingClass === 'slow' ? 'بطيء' : 'ممتد'}؛ التغطية الحالية {fmt(reason.coverageDays)} يومًا، والحد المستهدف {fmt(reason.targetQty)} م ({reason.shippingClass === 'fast' ? '100%' : reason.shippingClass === 'slow' ? '125%' : '200%'} من مبيعات 90 يومًا). قبلها احتياج {fmt(reason.remainingBeforeQty)} م؛ تغطي الباليت {fmt(reason.neededQty)} م{reason.excessQty > 0 ? `، والزيادة لهذا الصنف ${fmt(reason.excessQty)} م بسبب عدم قابلية الباليت للتقسيم` : ''}.</li>)}</ul><small>اختيرت الباليت كاملة ({fmt(p.totalQty)} م)؛ منها {fmt(Math.max(0, p.totalQty - priorityReason.uncoveredMeters))} م لا تسد احتياجًا إضافيًا حاليًا بسبب أصناف مرافقة أو كمية غير مطلوبة.</small></div>}
               <div className="pallet-needs"><div><small>عجز جدة عن نصف الإجمالي</small><b>{fmt(p.jeddahNeed)}</b></div><div><small>عجز الرياض عن نصف الإجمالي</small><b>{fmt(p.riyadhNeed)}</b></div></div>
               <div className="pallet-recommendation">{p.suggestion ? <>وجهة الباليت كاملة: <b>{p.suggestion === 'jeddah' ? 'جدة' : 'الرياض'}</b> — {p.jeddahNeed !== p.riyadhNeed ? <>أقرب لتحقيق المناصفة بفارق {fmt(Math.abs(p.jeddahNeed - p.riyadhNeed))} متر</> : <>المدينة الأقل رصيدًا لتقليل الفرق بين المدينتين</>}</> : 'المدينتان متساويتان؛ اختر مدينة واحدة للباليت.'}</div>
-              <section className="pallet-lines"><h3 className="pallet-lines-heading">تفاصيل الأصناف والمخزون والمبيعات والطريق ({fmt(palletLines.length)}) — الكميات بالمتر</h3><div className="pallet-lines-table-wrap"><table className="pallet-lines-table"><thead><tr><th>المنتج</th><th>كمية الباليت (م)</th>{!(window as Window & { stockflowDesktop?: unknown }).stockflowDesktop && <th>إجمالي كمية الصنف في جميع البالتات (م)</th>}<th>إجمالي المخزون + الطريق (م)</th><th>إجمالي مبيعات المستودع · 90 يومًا (م)</th><th>مبيعات المصنف · 3 أشهر (م)</th><th>مخزون جدة (م)</th><th>مخزون الرياض (م)</th><th>مبيعات جدة · 90 يومًا (م)</th><th>مبيعات الرياض · 90 يومًا (م)</th><th>بالطريق إلى جدة (م)</th><th>بالطريق إلى الرياض (م)</th></tr></thead><tbody>{palletLines.map((line,i) => {
+              <section className="pallet-lines"><h3 className="pallet-lines-heading">تفاصيل الأصناف والمخزون والمبيعات والطريق ({fmt(palletLines.length)}) — الكميات بالمتر</h3><div className="pallet-lines-table-wrap"><table className="pallet-lines-table"><thead><tr><th>المنتج</th><th>كمية الباليت (م)</th><th>إجمالي كمية الصنف في جميع البالتات (م)</th><th>إجمالي المخزون + الطريق (م)</th><th>إجمالي مبيعات المستودع · 90 يومًا (م)</th><th>مبيعات المصنف · 3 أشهر (م)</th><th>مخزون جدة (م)</th><th>مخزون الرياض (م)</th><th>مبيعات جدة · 90 يومًا (م)</th><th>مبيعات الرياض · 90 يومًا (م)</th><th>بالطريق إلى جدة (م)</th><th>بالطريق إلى الرياض (م)</th></tr></thead><tbody>{palletLines.map((line,i) => {
                 const product = line.product;
-                return <tr key={`${line.productKey}-${i}`}><td><span>{line.productCode || line.productKey}</span>{!product && <small className="pallet-product-unmatched">غير مطابق</small>}</td><td className="number-cell">{fmt(line.quantity)}</td>{!(window as Window & { stockflowDesktop?: unknown }).stockflowDesktop && <td className="number-cell pallet-all-pallets-total">{fmt(palletProductTotals.get(normalizeCode(product?.key || line.productKey || line.productCode)) || 0)}</td>}<td className="number-cell pallet-total-cell">{product ? fmt(product.jeddahStock + product.riyadhStock + product.jeddahTransit + product.riyadhTransit) : '—'}</td><td className="number-cell pallet-sales-total">{product ? fmt(product.jeddahSales + product.riyadhSales) : '—'}</td><td className="number-cell">{product && product.factorySales != null ? fmt(product.factorySales) : '—'}</td><td className="number-cell">{product ? fmt(product.jeddahStock) : '—'}</td><td className="number-cell">{product ? fmt(product.riyadhStock) : '—'}</td><td className="number-cell">{product ? fmt(product.jeddahSales) : '—'}</td><td className="number-cell">{product ? fmt(product.riyadhSales) : '—'}</td><td className="number-cell">{product ? fmt(product.jeddahTransit) : '—'}</td><td className="number-cell">{product ? fmt(product.riyadhTransit) : '—'}</td></tr>;
+                return <tr key={`${line.productKey}-${i}`}><td><span>{line.productCode || line.productKey}</span>{!product && <small className="pallet-product-unmatched">غير مطابق</small>}</td><td className="number-cell">{fmt(line.quantity)}</td><td className="number-cell pallet-all-pallets-total">{fmt(palletProductTotals.get(normalizeCode(product?.key || line.productKey || line.productCode)) || 0)}</td><td className="number-cell pallet-total-cell">{product ? fmt(product.jeddahStock + product.riyadhStock + product.jeddahTransit + product.riyadhTransit) : '—'}</td><td className="number-cell pallet-sales-total">{product ? fmt(product.jeddahSales + product.riyadhSales) : '—'}</td><td className="number-cell">{product && product.factorySales != null ? fmt(product.factorySales) : '—'}</td><td className="number-cell">{product ? fmt(product.jeddahStock) : '—'}</td><td className="number-cell">{product ? fmt(product.riyadhStock) : '—'}</td><td className="number-cell">{product ? fmt(product.jeddahSales) : '—'}</td><td className="number-cell">{product ? fmt(product.riyadhSales) : '—'}</td><td className="number-cell">{product ? fmt(product.jeddahTransit) : '—'}</td><td className="number-cell">{product ? fmt(product.riyadhTransit) : '—'}</td></tr>;
               })}</tbody></table></div></section>
               <label className="pallet-approval">الوجهة المقترحة / المعتمدة<select value={p.approved || p.suggestion || ''} onChange={e => { const value = e.target.value as 'jeddah' | 'riyadh' | 'none'; if (value) { setPalletDestinations(curr => ({...curr,[p.id]:value})); if (value === 'none') setPalletShippingTypes(curr => ({...curr,[p.id]:'none'})); } }}><option value="" disabled>اختر الوجهة يدويًا</option><option value="jeddah">جدة</option><option value="riyadh">الرياض</option><option value="none">لا أحتاج</option></select></label>
               <div className="pallet-shipping-summary"><span>تغطية ≤60 يومًا · سريع</span><b>{fmt(p.fastQty)} وحدة</b><span>تغطية 61–90 يومًا · بطيء</span><b>{fmt(p.slowQty)} وحدة</b><span>تغطية 91–180 يومًا · ممتد</span><b>{fmt(p.extendedQty)} وحدة</b></div>
@@ -712,7 +720,7 @@ function App() {
           </section>
           <p className="match-note"><CircleHelp size={14} /> تصنيف سريع/بطيء وأولوية التغطية يعتمدان على المبيعات في جدة والرياض، مع استخدام الأعلى بين إجمالي مبيعات المستودع خلال 90 يومًا ومبيع المصنف لثلاثة أشهر. التغطية = (مخزون المدينتين + بالطريق) ÷ متوسط المبيعات اليومية المرجعية. إذا وُجد صنف سريع بعجز غير مغطى داخل الباليت، تُصنّف الباليت كاملةً سريعة. قاعدة المناصفة: لكل صنف، هدف كل مدينة = (مخزون جدة + مخزون الرياض + بالطريق للمدينتين + كميات البالتات) ÷ 2، وتُوجّه الباليت للمدينة الأبعد عن نصيبها، مع احتساب البالتات المعتمدة والموصى بها سابقًا ضمن رصيد كل مدينة. لا تُجزّأ الباليت، وتبقى وجهتها ونوع شحنها قابلين للاعتماد اليدوي.</p>
         </>}
-        <footer className="page-footer"><span>StockFlow <i>·</i> تبسيط إدارة المخزون</span><span>آخر ملف: {data.source}</span></footer>
+        <footer className="page-footer"><span>StockFlow <i>·</i> الإصدار <bdi dir="ltr">v{appVersion}</bdi> <i>·</i> {isDesktopApp ? 'نسخة سطح المكتب' : 'نسخة الويب'} <i>·</i> تبسيط إدارة المخزون</span><span>آخر ملف: {data.source}</span></footer>
       </div>
     </main>
 
